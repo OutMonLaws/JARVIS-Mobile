@@ -3,11 +3,13 @@ package com.jarvis.mobile
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -117,9 +119,39 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     override fun onInit(statusCode: Int) {
         if (statusCode == TextToSpeech.SUCCESS) {
-            tts?.language = Locale("ru", "RU")
-            tts?.setPitch(0.82f)
-            tts?.setSpeechRate(0.88f)
+            val engine = tts ?: return
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+
+            val russianLocale = Locale.forLanguageTag("ru-RU")
+            val languageResult = engine.setLanguage(russianLocale)
+
+            // Prefer a high-quality installed Russian voice. Offline voices are preferred
+            // so replies remain available without a network connection.
+            val russianVoices: List<Voice> = engine.voices
+                ?.filter { it.locale.language == "ru" }
+                ?.sortedWith(
+                    compareBy<Voice> { it.isNetworkConnectionRequired }
+                        .thenByDescending { it.quality }
+                )
+                .orEmpty()
+
+            russianVoices.firstOrNull()?.let { engine.voice = it }
+
+            // A restrained low register and measured pace give a calmer,
+            // more composed assistant delivery without making speech sluggish.
+            engine.setPitch(0.78f)
+            engine.setSpeechRate(0.84f)
+
+            if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
+                languageResult == TextToSpeech.LANG_NOT_SUPPORTED
+            ) {
+                status = "Установите русский голос в настройках синтеза речи Android"
+            }
         }
     }
 
@@ -158,9 +190,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val answer = when {
             "привет" in text -> "Здравствуйте, сэр. Рад вас слышать."
             "как дела" in text -> "Все системы работают штатно, сэр."
-            "время" in text -> "Сейчас " + SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(Date())
+            "время" in text -> "Сейчас, сэр, " + SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(Date()) + "."
             "джарвис" in text -> "К вашим услугам, сэр."
-            else -> "Команда получена. Пока я умею отвечать на несколько тестовых запросов."
+            else -> "Команда получена, сэр. Пока я умею отвечать на несколько тестовых запросов."
         }
         status = "Ответ готов"
         tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
