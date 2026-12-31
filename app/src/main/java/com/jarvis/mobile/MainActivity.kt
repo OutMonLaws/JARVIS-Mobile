@@ -754,10 +754,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                             processVoiceCommand(phrase)
                             return
                         }
-                        val normalized = phrase.lowercase(Locale("ru", "RU"))
-                        val wakeIndex = normalized.indexOf("джарвис")
-                        if (wakeIndex >= 0) {
-                            val command = phrase.substring(wakeIndex + "джарвис".length).trim(' ', ',', '.', '!', '?', ':', ';')
+                        val normalized = phrase.lowercase(Locale("ru", "RU")).trim()
+                        // Ignore weak ASR guesses and require the wake word as a separate word.
+                        val confidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()
+                        val wakeMatch = Regex("(?<![\\p{L}\\p{N}])джарвис(?![\\p{L}\\p{N}])")
+                            .find(normalized)
+                        val confidentEnough = confidence == null || confidence >= 0.72f
+                        if (wakeMatch != null && confidentEnough) {
+                            val command = phrase.substring(wakeMatch.range.last + 1).trim(' ', ',', '.', '!', '?', ':', ';')
                             if (command.isNotBlank()) processVoiceCommand(command)
                             else {
                                 awaitingCommand = true
@@ -765,7 +769,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                                 tts?.speak("Да, сэр. Слушаю.", TextToSpeech.QUEUE_FLUSH, null, "jarvis_wake_ack")
                                 scheduleWakeListening(1300L)
                             }
-                        } else scheduleWakeListening(350L)
+                        } else {
+                            log("Ключевое слово не подтверждено; продолжаю ожидание")
+                            scheduleWakeListening(500L)
+                        }
                     }
                     override fun onPartialResults(partialResults: Bundle?) = Unit
                     override fun onEvent(eventType: Int, params: Bundle?) = Unit
