@@ -253,11 +253,26 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             ) { Text("АКТИВИРОВАТЬ", color = Color.White, letterSpacing = 1.sp) }
             Spacer(Modifier.height(24.dp))
             Text("Голосовой ввод · Текстовый чат · Системный журнал", color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "POWERED BY OUTMONLAWS",
+                color = Color(0xFF4D7890),
+                fontSize = 9.sp,
+                letterSpacing = 2.2.sp,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 
     @androidx.compose.runtime.Composable
     private fun MetricsOrbit(state: String) {
+        val orbitTransition = rememberInfiniteTransition(label = "metrics-orbit")
+        val linePulse by orbitTransition.animateFloat(
+            initialValue = 0.28f,
+            targetValue = 0.78f,
+            animationSpec = infiniteRepeatable(tween(1900), RepeatMode.Reverse),
+            label = "metrics-line-pulse"
+        )
         LaunchedEffect(Unit) {
             var previousCpu = readCpuCounters()
             var previousRx = TrafficStats.getTotalRxBytes()
@@ -305,7 +320,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             Canvas(Modifier.fillMaxSize()) {
                 val centerX = size.width / 2f
                 val centerY = size.height / 2f
-                val edge = Color(0xFF2688B8).copy(alpha = 0.62f)
+                val edge = Color(0xFF2688B8).copy(alpha = linePulse)
                 val points = listOf(
                     androidx.compose.ui.geometry.Offset(size.width * 0.28f, size.height * 0.18f),
                     androidx.compose.ui.geometry.Offset(size.width * 0.72f, size.height * 0.18f),
