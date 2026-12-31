@@ -12,11 +12,21 @@ android {
         applicationId = "com.jarvis.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("versionCode").orElse("2").get().toInt()
+        versionName = "0.2.${providers.gradleProperty("versionCode").orElse("2").get()}"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "jarvisdebug"
+            keyAlias = "jarvis"
+            keyPassword = "jarvisdebug"
+        }
     }
 
     buildTypes {
+        debug { signingConfig = signingConfigs.getByName("debug") }
         release { isMinifyEnabled = false }
     }
 
