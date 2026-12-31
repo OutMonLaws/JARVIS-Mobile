@@ -12,10 +12,15 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
+import android.net.TrafficStats
+import java.net.InetSocketAddress
+import java.net.Socket
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,11 +47,13 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
@@ -60,11 +67,16 @@ import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private val Cyan = Color(0xFF8BE8FF)
 private val Muted = Color(0xFF7897A9)
 private val Panel = Color(0xFF101D2B)
 private val Background = Color(0xFF070B12)
+
+private data class LiveMetrics(val cpu: String = "—", val ping: String = "—", val ram: String = "—", val network: String = "—")
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
@@ -76,6 +88,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var voicePitch by mutableStateOf(0.78f)
     private var voiceRate by mutableStateOf(0.84f)
     private var deviceReport by mutableStateOf("Диагностика ещё не выполнена")
+    private var liveMetrics by mutableStateOf(LiveMetrics())
     private val chat = mutableStateListOf<Pair<String, String>>()
     private val terminal = mutableStateListOf<String>()
 
@@ -223,7 +236,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             verticalArrangement = Arrangement.Center
         ) {
             Spacer(Modifier.height(30.dp))
-            CoreVisual(state = status, modifier = Modifier.size(230.dp))
+            MetricsOrbit(state = status)
             Spacer(Modifier.height(18.dp))
             Text(status, color = Color(0xFFB8D5E4), fontSize = 15.sp)
             Spacer(Modifier.height(10.dp))
@@ -241,6 +254,105 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             Text("Голосовой ввод · Текстовый чат · Системный журнал", color = Muted, fontSize = 11.sp)
         }
     }
+
+    @androidx.compose.runtime.Composable
+    private fun MetricsOrbit(state: String) {
+        LaunchedEffect(Unit) {
+            var previousCpu = readCpuCounters()
+            var previousRx = TrafficStats.getTotalRxBytes()
+            var previousTx = TrafficStats.getTotalTxBytes()
+            var previousTime = System.currentTimeMillis()
+            while (true) {
+                delay(3000)
+                val snapshot = withContext(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    val cpuNow = readCpuCounters()
+                    val rx = TrafficStats.getTotalRxBytes()
+                    val tx = TrafficStats.getTotalTxBytes()
+                    val elapsed = ((now - previousTime).coerceAtLeast(1L)) / 1000.0
+                    val cpu = if (previousCpu != null && cpuNow != null) {
+                        val totalDelta = cpuNow.first - previousCpu!!.first
+                        val idleDelta = cpuNow.second - previousCpu!!.second
+                        if (totalDelta > 0) ((totalDelta - idleDelta).toDouble() / totalDelta * 100.0).coerceIn(0.0, 100.0) else null
+                    } else null
+                    val bytesPerSecond = if (rx >= 0 && tx >= 0 && previousRx >= 0 && previousTx >= 0) {
+                        ((rx - previousRx).coerceAtLeast(0L) + (tx - previousTx).coerceAtLeast(0L)) / elapsed
+                    } else null
+                    val ping = measurePing()
+                    Triple(cpu, bytesPerSecond, ping) to Triple(cpuNow, rx, tx)
+                }
+                val cpu = snapshot.first.first
+                val speed = snapshot.first.second
+                val ping = snapshot.first.third
+                val memory = ActivityManager.MemoryInfo()
+                (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
+                val usedRam = memory.totalMem - memory.availMem
+                val ramPercent = if (memory.totalMem > 0) usedRam * 100 / memory.totalMem else 0L
+                liveMetrics = LiveMetrics(
+                    cpu = cpu?.let { String.format(Locale.US, "%.0f%%", it) } ?: "н/д",
+                    ping = ping?.let { "${it} мс" } ?: "н/д",
+                    ram = "${ramPercent}%",
+                    network = speed?.let { if (it >= 1024) String.format(Locale.US, "%.1f МБ/с", it / 1024 / 1024) else String.format(Locale.US, "%.0f КБ/с", it / 1024) } ?: "н/д"
+                )
+                previousCpu = snapshot.second.first
+                previousRx = snapshot.second.second
+                previousTx = snapshot.second.third
+                previousTime = System.currentTimeMillis()
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(320.dp)) {
+            Canvas(Modifier.fillMaxSize()) {
+                val centerX = size.width / 2f
+                val centerY = size.height / 2f
+                val edge = Color(0xFF2688B8).copy(alpha = 0.62f)
+                val points = listOf(
+                    androidx.compose.ui.geometry.Offset(size.width * 0.28f, size.height * 0.18f),
+                    androidx.compose.ui.geometry.Offset(size.width * 0.72f, size.height * 0.18f),
+                    androidx.compose.ui.geometry.Offset(size.width * 0.28f, size.height * 0.82f),
+                    androidx.compose.ui.geometry.Offset(size.width * 0.72f, size.height * 0.82f)
+                )
+                points.forEach { point ->
+                    drawLine(edge, androidx.compose.ui.geometry.Offset(centerX, centerY), point, strokeWidth = 1.5.dp.toPx())
+                    drawCircle(Color(0xFF70DFFF), 2.5.dp.toPx(), point)
+                }
+            }
+            CoreVisual(state = state, modifier = Modifier.align(Alignment.Center).size(158.dp))
+            MetricChip("CPU", liveMetrics.cpu, Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 2.dp))
+            MetricChip("PING", liveMetrics.ping, Modifier.align(Alignment.TopEnd).padding(end = 2.dp, top = 2.dp))
+            MetricChip("RAM", liveMetrics.ram, Modifier.align(Alignment.BottomStart).padding(start = 2.dp, bottom = 2.dp))
+            MetricChip("СЕТЬ", liveMetrics.network, Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 2.dp))
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun MetricChip(label: String, value: String, modifier: Modifier = Modifier) {
+        Column(
+            modifier = modifier
+                .background(Color(0xE6102636), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .width(112.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(label, color = Color(0xFF6DCDF0), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            Text(value, color = Color(0xFFE5F7FF), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+
+    private fun readCpuCounters(): Pair<Long, Long>? = try {
+        val fields = java.io.File("/proc/stat").readLines().first().trim().split(Regex("\\s+"))
+        val values = fields.drop(1).map { it.toLong() }
+        val idle = values.getOrNull(3) ?: return null
+        val total = values.sum()
+        total to idle
+    } catch (_: Exception) { null }
+
+    private fun measurePing(): Long? = try {
+        val started = System.nanoTime()
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress("1.1.1.1", 443), 1200)
+        }
+        (System.nanoTime() - started) / 1_000_000L
+    } catch (_: Exception) { null }
 
     @androidx.compose.runtime.Composable
     private fun ChatScreen() {
