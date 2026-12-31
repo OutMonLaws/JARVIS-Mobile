@@ -42,6 +42,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -135,59 +136,78 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     @androidx.compose.runtime.Composable
     private fun CoreVisual(state: String, modifier: Modifier = Modifier) {
-        val processing = state.contains("Обрабатываю", ignoreCase = true)
-        val listening = state.contains("Слушаю", ignoreCase = true) || state.contains("Говорите", ignoreCase = true)
-        val speaking = state.contains("Ответ готов", ignoreCase = true)
-        val duration = when {
-            processing -> 650
-            listening -> 950
-            speaking -> 1200
-            else -> 2600
+        val active = state.contains("Слушаю", ignoreCase = true) ||
+            state.contains("Говорите", ignoreCase = true) ||
+            state.contains("Обрабатываю", ignoreCase = true) ||
+            state.contains("Ответ готов", ignoreCase = true)
+        val particles = remember {
+            List(620) { index ->
+                val y = 1f - 2f * (index + 0.5f) / 620f
+                val ring = kotlin.math.sqrt(1f - y * y)
+                val angle = index * 2.39996323f
+                floatArrayOf(kotlin.math.cos(angle) * ring, y, kotlin.math.sin(angle) * ring)
+            }
         }
-        val transition = rememberInfiniteTransition(label = "reactor")
-        val pulse by transition.animateFloat(
-            initialValue = 0.94f, targetValue = if (processing) 1.12f else 1.045f,
-            animationSpec = infiniteRepeatable(tween(duration), RepeatMode.Reverse), label = "pulse"
-        )
+        val transition = rememberInfiniteTransition(label = "particle-sphere")
         val spin by transition.animateFloat(
             initialValue = 0f, targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(if (processing) 1800 else if (listening) 3200 else 7000)), label = "spin"
+            animationSpec = infiniteRepeatable(tween(if (active) 4200 else 18000, easing = androidx.compose.animation.core.LinearEasing)),
+            label = "sphere-rotation"
         )
-        val orbit by transition.animateFloat(
-            initialValue = 360f, targetValue = 0f,
-            animationSpec = infiniteRepeatable(tween(if (processing) 2400 else 5200)), label = "orbit"
+        val breathe by transition.animateFloat(
+            initialValue = 0.96f, targetValue = if (active) 1.035f else 0.985f,
+            animationSpec = infiniteRepeatable(tween(if (active) 1100 else 3600), RepeatMode.Reverse),
+            label = "sphere-breathe"
         )
-        val glow = when {
-            processing -> Color(0xFF40F5FF)
-            listening -> Color(0xFF64BFFF)
-            speaking -> Color(0xFF79FFD0)
-            else -> Color(0xFF48CFFF)
-        }
+        val gold = Color(0xFFFFC77A)
+        val sphereColor = if (active) gold else Color(0xFFB7B0A5)
         Canvas(modifier = modifier) {
             val cx = size.width / 2f
             val cy = size.height / 2f
-            val base = size.minDimension * 0.34f * pulse
-            drawCircle(glow.copy(alpha = 0.08f), radius = base * 1.75f)
-            drawCircle(glow.copy(alpha = 0.13f), radius = base * 1.42f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFE7FFFF), glow, Color(0xFF075078), Color(0xFF020A16)),
-                    center = androidx.compose.ui.geometry.Offset(cx - base * 0.22f, cy - base * 0.25f),
-                    radius = base * 1.5f
-                ),
-                radius = base,
-                center = androidx.compose.ui.geometry.Offset(cx, cy)
-            )
-            drawCircle(Color(0xFFBDFBFF).copy(alpha = 0.75f), radius = base * 0.68f, center = androidx.compose.ui.geometry.Offset(cx, cy), style = Stroke(width = size.minDimension * 0.012f))
-            rotate(spin, pivot = androidx.compose.ui.geometry.Offset(cx, cy)) {
-                drawOval(glow.copy(alpha = 0.95f), topLeft = androidx.compose.ui.geometry.Offset(cx - base * 1.65f, cy - base * 0.48f), size = androidx.compose.ui.geometry.Size(base * 3.3f, base * 0.96f), style = Stroke(width = size.minDimension * 0.018f, cap = StrokeCap.Round))
-                drawCircle(Color.White.copy(alpha = 0.95f), radius = size.minDimension * 0.025f, center = androidx.compose.ui.geometry.Offset(cx + base * 1.62f, cy))
+            val radius = size.minDimension * 0.39f * breathe
+            val angle = Math.toRadians(spin.toDouble())
+            val cosA = kotlin.math.cos(angle).toFloat()
+            val sinA = kotlin.math.sin(angle).toFloat()
+            val tilt = 0.34f
+            val cosT = kotlin.math.cos(tilt)
+            val sinT = kotlin.math.sin(tilt)
+            if (active) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(gold.copy(alpha = 0.34f), gold.copy(alpha = 0.10f), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(cx, cy), radius = radius * 1.45f
+                    ), radius = radius * 1.45f, center = androidx.compose.ui.geometry.Offset(cx, cy)
+                )
+            } else {
+                drawCircle(
+                    color = Color(0xFFB6A99A).copy(alpha = 0.035f), radius = radius * 1.02f,
+                    center = androidx.compose.ui.geometry.Offset(cx, cy), style = Stroke(width = size.minDimension * 0.003f)
+                )
             }
-            rotate(orbit, pivot = androidx.compose.ui.geometry.Offset(cx, cy)) {
-                drawOval(Color(0xFF9CEFFF).copy(alpha = 0.55f), topLeft = androidx.compose.ui.geometry.Offset(cx - base * 1.35f, cy - base * 0.78f), size = androidx.compose.ui.geometry.Size(base * 2.7f, base * 1.56f), style = Stroke(width = size.minDimension * 0.012f))
-                drawCircle(Color(0xFFD8FFFF), radius = size.minDimension * 0.018f, center = androidx.compose.ui.geometry.Offset(cx, cy - base * 0.78f))
+            particles.forEachIndexed { index, point ->
+                val x = point[0]; val y = point[1]; val z = point[2]
+                val rx = x * cosA - z * sinA
+                val rz = x * sinA + z * cosA
+                val ry = y * cosT - rz * sinT
+                val depth = y * sinT + rz * cosT
+                val perspective = 1f / (1f + depth * 0.16f)
+                val px = cx + rx * radius * perspective
+                val py = cy + ry * radius * perspective
+                val front = ((depth + 1f) / 2f).coerceIn(0f, 1f)
+                val alpha = if (active) 0.30f + front * 0.68f else 0.10f + front * 0.34f
+                val dot = if (active && index % 17 == 0) Color(0xFFFFE6B9) else sphereColor
+                val dotRadius = if (active) size.minDimension * (if (index % 17 == 0) 0.0062f else 0.0031f) else size.minDimension * 0.0025f
+                drawCircle(dot.copy(alpha = alpha), dotRadius, androidx.compose.ui.geometry.Offset(px, py))
             }
-            drawCircle(Color.White.copy(alpha = 0.82f), radius = base * 0.12f, center = androidx.compose.ui.geometry.Offset(cx - base * 0.25f, cy - base * 0.3f))
+            if (active) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color(0xFFFFF5DD), Color(0xFFFFC77A).copy(alpha = 0.95f), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(cx, cy), radius = radius * 0.52f
+                    ), radius = radius * 0.52f, center = androidx.compose.ui.geometry.Offset(cx, cy)
+                )
+                drawCircle(Color(0xFFFFF4D8), size.minDimension * 0.018f, androidx.compose.ui.geometry.Offset(cx, cy))
+            }
         }
     }
 
