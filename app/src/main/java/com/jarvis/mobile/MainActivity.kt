@@ -180,7 +180,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 )
             } else {
                 drawCircle(
-                    color = Color(0xFFB6A99A).copy(alpha = 0.035f), radius = radius * 1.02f,
+                    color = Color(0xFF329FEA).copy(alpha = 0.10f), radius = radius * 1.10f,
                     center = androidx.compose.ui.geometry.Offset(cx, cy), style = Stroke(width = size.minDimension * 0.003f)
                 )
             }
@@ -194,9 +194,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 val px = cx + rx * radius * perspective
                 val py = cy + ry * radius * perspective
                 val front = ((depth + 1f) / 2f).coerceIn(0f, 1f)
-                val alpha = if (active) 0.30f + front * 0.68f else 0.10f + front * 0.34f
+                val alpha = if (active) 0.30f + front * 0.68f else 0.24f + front * 0.48f
                 val dot = if (active && index % 17 == 0) Color(0xFFFFE6B9) else sphereColor
-                val dotRadius = if (active) size.minDimension * (if (index % 17 == 0) 0.0062f else 0.0031f) else size.minDimension * 0.0025f
+                val dotRadius = if (active) size.minDimension * (if (index % 17 == 0) 0.0062f else 0.0031f) else size.minDimension * 0.0030f
                 drawCircle(dot.copy(alpha = alpha), dotRadius, androidx.compose.ui.geometry.Offset(px, py))
             }
             if (active) {
