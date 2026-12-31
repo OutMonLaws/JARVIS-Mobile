@@ -13,31 +13,32 @@ import android.speech.tts.Voice
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -48,73 +49,221 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val Cyan = Color(0xFF8BE8FF)
+private val Muted = Color(0xFF7897A9)
+private val Panel = Color(0xFF101D2B)
+private val Background = Color(0xFF070B12)
+
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var status by mutableStateOf("Система готова к работе")
-    private var heardText by mutableStateOf("Нажмите на реактор и произнесите команду")
+    private var heardText by mutableStateOf("Нажмите кнопку и произнесите команду")
+    private var selectedTab by mutableStateOf("ГЛАВНАЯ")
+    private var messageInput by mutableStateOf("")
+    private var voicePitch by mutableStateOf(0.78f)
+    private var voiceRate by mutableStateOf(0.84f)
+    private val chat = mutableStateListOf<Pair<String, String>>()
+    private val terminal = mutableStateListOf<String>()
 
     private val requestAudioPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) startListening()
-            else status = "Для голосового ввода нужен доступ к микрофону"
+            else {
+                status = "Для голосового ввода нужен доступ к микрофону"
+                log("Доступ к микрофону отклонён")
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        log("J.A.R.V.I.S. Mobile запущен")
+        log("Интерфейс инициализирован")
         tts = TextToSpeech(this, this)
         setContent {
-            val transition = rememberInfiniteTransition(label = "reactor")
-            val pulse by transition.animateFloat(
-                initialValue = 0.94f,
-                targetValue = 1.06f,
-                animationSpec = infiniteRepeatable(tween(1300), RepeatMode.Reverse),
-                label = "pulse"
-            )
             MaterialTheme {
-                Surface(color = Color(0xFF070B12), modifier = Modifier.fillMaxSize()) {
+                Surface(color = Background, modifier = Modifier.fillMaxSize()) {
                     Column(
                         modifier = Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(listOf(Color(0xFF101D2B), Color(0xFF05080E)))
-                        ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                            Brush.verticalGradient(listOf(Color(0xFF101D2B), Background))
+                        ).padding(16.dp)
                     ) {
-                        Text("J.A.R.V.I.S.", color = Color(0xFF8BE8FF), fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(10.dp))
-                        Text("PERSONAL AI ASSISTANT", color = Color(0xFF6D91A5), fontSize = 11.sp, letterSpacing = 3.sp)
-                        Spacer(Modifier.height(54.dp))
-                        Box(
-                            modifier = Modifier.size(220.dp).scale(pulse).background(
-                                Brush.radialGradient(
-                                    listOf(Color(0xFF64E8FF), Color(0xFF087CA8), Color(0xFF10243A), Color.Transparent)
-                                ), CircleShape
-                            ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(Modifier.size(112.dp).background(Color(0xFF071522), CircleShape), contentAlignment = Alignment.Center) {
-                                Text("J", color = Color(0xFF9AF2FF), fontSize = 54.sp, fontWeight = FontWeight.Light)
+                        Text("J.A.R.V.I.S.", color = Cyan, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                        Text("PERSONAL AI ASSISTANT", color = Muted, fontSize = 10.sp, letterSpacing = 3.sp)
+                        Spacer(Modifier.height(18.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("ГЛАВНАЯ", "ЧАТ", "ТЕРМИНАЛ", "НАСТРОЙКИ").forEach { tab ->
+                                Button(
+                                    onClick = { selectedTab = tab; log("Открыт раздел: $tab") },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 3.dp, vertical = 8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (selectedTab == tab) Color(0xFF087CA8) else Panel
+                                    )
+                                ) {
+                                    Text(tab, fontSize = 9.sp, color = Color.White)
+                                }
                             }
                         }
-                        Spacer(Modifier.height(44.dp))
-                        Text(status, color = Color(0xFFB8D5E4), fontSize = 15.sp)
-                        Spacer(Modifier.height(12.dp))
-                        Text(heardText, color = Color(0xFF7897A9), fontSize = 13.sp)
-                        Spacer(Modifier.height(28.dp))
-                        Button(
-                            onClick = {
-                                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                    startListening()
-                                } else requestAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF087CA8))
-                        ) {
-                            Text("АКТИВИРОВАТЬ", color = Color.White, letterSpacing = 1.sp)
+                        Spacer(Modifier.height(16.dp))
+                        when (selectedTab) {
+                            "ЧАТ" -> ChatScreen()
+                            "ТЕРМИНАЛ" -> TerminalScreen()
+                            "НАСТРОЙКИ" -> SettingsScreen()
+                            else -> HomeScreen()
                         }
                     }
                 }
             }
         }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun HomeScreen() {
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Spacer(Modifier.height(30.dp))
+            Text("◉", color = Cyan, fontSize = 112.sp)
+            Text(status, color = Color(0xFFB8D5E4), fontSize = 15.sp)
+            Spacer(Modifier.height(10.dp))
+            Text(heardText, color = Muted, fontSize = 13.sp)
+            Spacer(Modifier.height(22.dp))
+            Button(
+                onClick = {
+                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        startListening()
+                    } else requestAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF087CA8))
+            ) { Text("АКТИВИРОВАТЬ", color = Color.White, letterSpacing = 1.sp) }
+            Spacer(Modifier.height(24.dp))
+            Text("Голосовой ввод · Текстовый чат · Системный журнал", color = Muted, fontSize = 11.sp)
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun ChatScreen() {
+        Column(Modifier.fillMaxSize()) {
+            Text("ДИАЛОГ", color = Cyan, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier.weight(1f).fillMaxWidth().background(Panel, RoundedCornerShape(12.dp))
+                    .padding(12.dp).verticalScroll(rememberScrollState())
+            ) {
+                if (chat.isEmpty()) Text("Здесь будут отображаться ваши сообщения и ответы J.A.R.V.I.S.", color = Muted, fontSize = 13.sp)
+                chat.forEach { (speaker, message) ->
+                    Text(speaker, color = if (speaker == "ВЫ") Cyan else Color(0xFF70D6A5), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(message, color = Color(0xFFE0EDF4), fontSize = 14.sp)
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = messageInput,
+                onValueChange = { messageInput = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Введите сообщение...", color = Muted) },
+                shape = RoundedCornerShape(12.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { sendMessage() },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = messageInput.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF087CA8))
+            ) { Text("ОТПРАВИТЬ") }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun TerminalScreen() {
+        Column(Modifier.fillMaxSize()) {
+            Text("SYSTEM CONSOLE", color = Cyan, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text("Журнал событий текущего сеанса", color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(10.dp))
+            Column(
+                Modifier.fillMaxSize().background(Color(0xFF03070B), RoundedCornerShape(12.dp))
+                    .padding(12.dp).verticalScroll(rememberScrollState())
+            ) {
+                terminal.forEach { line ->
+                    Text(line, color = Color(0xFF75D6A7), fontSize = 12.sp, lineHeight = 18.sp)
+                }
+            }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun SettingsScreen() {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Text("НАСТРОЙКИ ГОЛОСА", color = Cyan, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(16.dp))
+            Text("Высота голоса: ${"%.2f".format(Locale.US, voicePitch)}", color = Color.White)
+            Slider(
+                value = voicePitch,
+                onValueChange = {
+                    voicePitch = it
+                    tts?.setPitch(it)
+                    log("Изменена высота голоса: ${"%.2f".format(Locale.US, it)}")
+                },
+                valueRange = 0.55f..1.15f
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("Скорость речи: ${"%.2f".format(Locale.US, voiceRate)}", color = Color.White)
+            Slider(
+                value = voiceRate,
+                onValueChange = {
+                    voiceRate = it
+                    tts?.setSpeechRate(it)
+                    log("Изменена скорость речи: ${"%.2f".format(Locale.US, it)}")
+                },
+                valueRange = 0.60f..1.10f
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = {
+                    voicePitch = 0.78f
+                    voiceRate = 0.84f
+                    tts?.setPitch(voicePitch)
+                    tts?.setSpeechRate(voiceRate)
+                    log("Восстановлен голосовой профиль по умолчанию")
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF087CA8))
+            ) { Text("СБРОСИТЬ ГОЛОС") }
+            Spacer(Modifier.height(20.dp))
+            Text("Примечание: доступные тембр и качество зависят от установленного на телефоне движка синтеза речи и выбранного русского голоса.", color = Muted, fontSize = 12.sp)
+        }
+    }
+
+    private fun sendMessage() {
+        val message = messageInput.trim()
+        if (message.isEmpty()) return
+        messageInput = ""
+        chat.add("ВЫ" to message)
+        log("Получено текстовое сообщение: $message")
+        val answer = createAnswer(message)
+        chat.add("J.A.R.V.I.S." to answer)
+        log("Сформирован ответ для чата")
+    }
+
+    private fun createAnswer(raw: String): String {
+        val text = raw.lowercase(Locale("ru", "RU"))
+        return when {
+            "привет" in text -> "Здравствуйте, сэр. Рад вас слышать."
+            "как дела" in text -> "Все системы работают штатно, сэр."
+            "время" in text -> "Сейчас, сэр, " + SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(Date()) + "."
+            "джарвис" in text -> "К вашим услугам, сэр."
+            "помощь" in text -> "Пока доступны тестовые команды: приветствие, статус системы и запрос времени."
+            else -> "Я получил ваше сообщение, сэр. Пока мой диалоговый модуль работает в демонстрационном режиме и поддерживает ограниченный набор команд."
+        }
+    }
+
+    private fun log(message: String) {
+        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        terminal.add("[$time] $message")
+        if (terminal.size > 250) terminal.removeAt(0)
     }
 
     override fun onInit(statusCode: Int) {
@@ -126,53 +275,53 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
-
-            val russianLocale = Locale.forLanguageTag("ru-RU")
-            val languageResult = engine.setLanguage(russianLocale)
-
-            // Prefer a high-quality installed Russian voice. Offline voices are preferred
-            // so replies remain available without a network connection.
+            val languageResult = engine.setLanguage(Locale.forLanguageTag("ru-RU"))
             val russianVoices: List<Voice> = engine.voices
                 ?.filter { it.locale.language == "ru" }
-                ?.sortedWith(
-                    compareBy<Voice> { it.isNetworkConnectionRequired }
-                        .thenByDescending { it.quality }
-                )
+                ?.sortedWith(compareBy<Voice> { it.isNetworkConnectionRequired }.thenByDescending { it.quality })
                 .orEmpty()
-
             russianVoices.firstOrNull()?.let { engine.voice = it }
-
-            // A restrained low register and measured pace give a calmer,
-            // more composed assistant delivery without making speech sluggish.
-            engine.setPitch(0.78f)
-            engine.setSpeechRate(0.84f)
-
-            if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
-                languageResult == TextToSpeech.LANG_NOT_SUPPORTED
-            ) {
+            engine.setPitch(voicePitch)
+            engine.setSpeechRate(voiceRate)
+            log("Синтез речи инициализирован")
+            if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
                 status = "Установите русский голос в настройках синтеза речи Android"
+                log("Русский голос не найден на устройстве")
             }
+        } else {
+            log("Ошибка инициализации синтеза речи")
         }
     }
 
     private fun startListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             status = "Распознавание речи недоступно на устройстве"
+            log("Распознавание речи недоступно")
             return
         }
+        log("Запущено распознавание речи")
         speechRecognizer?.destroy()
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).also { recognizer ->
             recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { status = "Слушаю..." }
-                override fun onBeginningOfSpeech() { status = "Говорите, сэр" }
+                override fun onReadyForSpeech(params: Bundle?) { status = "Слушаю..."; log("Микрофон готов к приёму речи") }
+                override fun onBeginningOfSpeech() { status = "Говорите, сэр"; log("Обнаружена речь пользователя") }
                 override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() { status = "Обрабатываю запрос..." }
-                override fun onError(error: Int) { status = "Не удалось распознать речь. Попробуйте ещё раз." }
+                override fun onEndOfSpeech() { status = "Обрабатываю запрос..."; log("Речь принята, выполняется распознавание") }
+                override fun onError(error: Int) {
+                    status = "Не удалось распознать речь. Попробуйте ещё раз."
+                    log("Ошибка распознавания речи: код $error")
+                }
                 override fun onResults(results: Bundle?) {
                     val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     heardText = phrase
-                    respond(phrase)
+                    chat.add("ВЫ · ГОЛОС" to phrase)
+                    log("Распознано: $phrase")
+                    val answer = createAnswer(phrase)
+                    chat.add("J.A.R.V.I.S." to answer)
+                    status = "Ответ готов"
+                    log("Ответ подготовлен")
+                    tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
                 }
                 override fun onPartialResults(partialResults: Bundle?) = Unit
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
@@ -183,19 +332,6 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             }
             recognizer.startListening(intent)
         }
-    }
-
-    private fun respond(raw: String) {
-        val text = raw.lowercase(Locale("ru", "RU"))
-        val answer = when {
-            "привет" in text -> "Здравствуйте, сэр. Рад вас слышать."
-            "как дела" in text -> "Все системы работают штатно, сэр."
-            "время" in text -> "Сейчас, сэр, " + SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(Date()) + "."
-            "джарвис" in text -> "К вашим услугам, сэр."
-            else -> "Команда получена, сэр. Пока я умею отвечать на несколько тестовых запросов."
-        }
-        status = "Ответ готов"
-        tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
     }
 
     override fun onDestroy() {
