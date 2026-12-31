@@ -1,10 +1,12 @@
 package com.jarvis.mobile
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.os.Bundle
+import android.os.Build
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -73,6 +75,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var messageInput by mutableStateOf("")
     private var voicePitch by mutableStateOf(0.78f)
     private var voiceRate by mutableStateOf(0.84f)
+    private var deviceReport by mutableStateOf("Диагностика ещё не выполнена")
     private val chat = mutableStateListOf<Pair<String, String>>()
     private val terminal = mutableStateListOf<String>()
 
@@ -89,6 +92,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         log("J.A.R.V.I.S. Mobile запущен")
         log("Интерфейс инициализирован")
+        refreshDeviceReport()
         tts = TextToSpeech(this, this)
         setContent {
             MaterialTheme {
@@ -300,6 +304,16 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun SettingsScreen() {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Text("НАСТРОЙКИ ГОЛОСА", color = Cyan, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(22.dp))
+            Text("АДАПТИВНЫЙ ПРОФИЛЬ УСТРОЙСТВА", color = Cyan, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text(deviceReport, color = Color(0xFFD2E4EE), fontSize = 12.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { refreshDeviceReport(); log("Диагностика устройства обновлена") },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF087CA8))
+            ) { Text("ОБНОВИТЬ ДИАГНОСТИКУ") }
+            Spacer(Modifier.height(20.dp))
             Spacer(Modifier.height(16.dp))
             Text("Высота голоса: ${"%.2f".format(Locale.US, voicePitch)}", color = Color.White)
             Slider(
@@ -338,6 +352,34 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun refreshDeviceReport() {
+        val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val memoryInfo = ActivityManager.MemoryInfo()
+        activityManager.getMemoryInfo(memoryInfo)
+        val totalGb = memoryInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
+        val availableGb = memoryInfo.availMem / (1024.0 * 1024.0 * 1024.0)
+        val profile = when {
+            activityManager.isLowRamDevice || totalGb < 5.0 -> "БАЗОВЫЙ · около 4 ГБ RAM"
+            totalGb < 7.5 -> "СТАНДАРТНЫЙ · около 6 ГБ RAM"
+            else -> "РАСШИРЕННЫЙ · 8 ГБ RAM и выше"
+        }
+        val guidance = when {
+            activityManager.isLowRamDevice || totalGb < 5.0 ->
+                "Рекомендация: системные голосовые функции и лёгкие команды. Локальную языковую модель по умолчанию не загружать."
+            totalGb < 7.5 ->
+                "Рекомендация: лёгкая квантованная модель может тестироваться отдельно; загрузка только по запросу и после проверки свободной памяти."
+            else ->
+                "Рекомендация: можно тестировать компактные локальные модели, сохраняя контроль свободной памяти и нагрева."
+        }
+        deviceReport = "Профиль: $profile\n" +
+            "Физическая RAM: ~${String.format(Locale.US, "%.1f", totalGb)} ГБ\n" +
+            "Свободно сейчас: ~${String.format(Locale.US, "%.1f", availableGb)} ГБ\n" +
+            "Лимит памяти приложения: ${activityManager.memoryClass} МБ\n" +
+            "Режим экономии RAM Android: ${if (activityManager.isLowRamDevice) "да" else "нет"}\n" +
+            "Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
+            "ABI: ${Build.SUPPORTED_ABIS.firstOrNull() ?: "неизвестно"}\n\n" +
+            guidance
+    }
     private fun sendMessage() {
         val message = messageInput.trim()
         if (message.isEmpty()) return
