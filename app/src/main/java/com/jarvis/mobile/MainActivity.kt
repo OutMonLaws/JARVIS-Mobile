@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -338,13 +339,15 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun readCpuCounters(): Pair<Long, Long>? = try {
-        val fields = java.io.File("/proc/stat").readLines().first().trim().split(Regex("\\s+"))
-        val values = fields.drop(1).map { it.toLong() }
-        val idle = values.getOrNull(3) ?: return null
-        val total = values.sum()
-        total to idle
-    } catch (_: Exception) { null }
+    private fun readCpuCounters(): Pair<Long, Long>? {
+        return try {
+            val fields = java.io.File("/proc/stat").readLines().first().trim().split(Regex("\\s+"))
+            val values = fields.drop(1).map { it.toLong() }
+            val idle = values.getOrNull(3) ?: return null
+            val total = values.sum()
+            total to idle
+        } catch (_: Exception) { null }
+    }
 
     private fun measurePing(): Long? = try {
         val started = System.nanoTime()
