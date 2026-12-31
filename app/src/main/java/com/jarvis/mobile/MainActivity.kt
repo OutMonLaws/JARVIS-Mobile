@@ -300,7 +300,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                         ((rx - previousRx).coerceAtLeast(0L) + (tx - previousTx).coerceAtLeast(0L)) / elapsed
                     } else null
                     val ping = measurePing()
-                    Triple(cpu ?: appCpuPercent, bytesPerSecond, ping) to Triple(cpuNow, appCpuNow, rx) to tx
+                    Triple(Triple(cpu ?: appCpuPercent, bytesPerSecond, ping), Triple(cpuNow, appCpuNow, rx), tx)
                 }
                 val cpu = snapshot.first.first
                 val speed = snapshot.first.second
@@ -317,7 +317,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     network = speed?.let { if (it >= 1024) String.format(Locale.US, "%.1f МБ/с", it / 1024 / 1024) else String.format(Locale.US, "%.0f КБ/с", it / 1024) } ?: "н/д"
                 )
                 previousCpu = snapshot.second.first
-                previousRx = snapshot.second.second
+                previousRx = snapshot.second.third
                 previousTx = snapshot.third
                 previousTime = System.currentTimeMillis()
                 previousAppCpu = snapshot.second.second
