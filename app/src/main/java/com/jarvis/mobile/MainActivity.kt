@@ -13,6 +13,7 @@ import android.speech.tts.Voice
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -88,8 +97,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                             Brush.verticalGradient(listOf(Color(0xFF101D2B), Background))
                         ).padding(16.dp)
                     ) {
-                        Text("J.A.R.V.I.S.", color = Cyan, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                        Text("PERSONAL AI ASSISTANT", color = Muted, fontSize = 10.sp, letterSpacing = 3.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CoreVisual(state = status, modifier = Modifier.size(48.dp))
+                            Column {
+                                Text("J.A.R.V.I.S.", color = Cyan, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                                Text("PERSONAL AI ASSISTANT", color = Muted, fontSize = 10.sp, letterSpacing = 3.sp)
+                            }
+                        }
                         Spacer(Modifier.height(18.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("ГЛАВНАЯ", "ЧАТ", "ТЕРМИНАЛ", "НАСТРОЙКИ").forEach { tab ->
@@ -118,6 +132,65 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+
+    @androidx.compose.runtime.Composable
+    private fun CoreVisual(state: String, modifier: Modifier = Modifier) {
+        val processing = state.contains("Обрабатываю", ignoreCase = true)
+        val listening = state.contains("Слушаю", ignoreCase = true) || state.contains("Говорите", ignoreCase = true)
+        val speaking = state.contains("Ответ готов", ignoreCase = true)
+        val duration = when {
+            processing -> 650
+            listening -> 950
+            speaking -> 1200
+            else -> 2600
+        }
+        val transition = rememberInfiniteTransition(label = "reactor")
+        val pulse by transition.animateFloat(
+            initialValue = 0.94f, targetValue = if (processing) 1.12f else 1.045f,
+            animationSpec = infiniteRepeatable(tween(duration), RepeatMode.Reverse), label = "pulse"
+        )
+        val spin by transition.animateFloat(
+            initialValue = 0f, targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(if (processing) 1800 else if (listening) 3200 else 7000)), label = "spin"
+        )
+        val orbit by transition.animateFloat(
+            initialValue = 360f, targetValue = 0f,
+            animationSpec = infiniteRepeatable(tween(if (processing) 2400 else 5200)), label = "orbit"
+        )
+        val glow = when {
+            processing -> Color(0xFF40F5FF)
+            listening -> Color(0xFF64BFFF)
+            speaking -> Color(0xFF79FFD0)
+            else -> Color(0xFF48CFFF)
+        }
+        Canvas(modifier = modifier) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val base = size.minDimension * 0.34f * pulse
+            drawCircle(glow.copy(alpha = 0.08f), radius = base * 1.75f)
+            drawCircle(glow.copy(alpha = 0.13f), radius = base * 1.42f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFE7FFFF), glow, Color(0xFF075078), Color(0xFF020A16)),
+                    center = androidx.compose.ui.geometry.Offset(cx - base * 0.22f, cy - base * 0.25f),
+                    radius = base * 1.5f
+                ),
+                radius = base,
+                center = androidx.compose.ui.geometry.Offset(cx, cy)
+            )
+            drawCircle(Color(0xFFBDFBFF).copy(alpha = 0.75f), radius = base * 0.68f, center = androidx.compose.ui.geometry.Offset(cx, cy), style = Stroke(width = size.minDimension * 0.012f))
+            rotate(spin, pivot = androidx.compose.ui.geometry.Offset(cx, cy)) {
+                drawOval(glow.copy(alpha = 0.95f), topLeft = androidx.compose.ui.geometry.Offset(cx - base * 1.65f, cy - base * 0.48f), size = androidx.compose.ui.geometry.Size(base * 3.3f, base * 0.96f), style = Stroke(width = size.minDimension * 0.018f, cap = StrokeCap.Round))
+                drawCircle(Color.White.copy(alpha = 0.95f), radius = size.minDimension * 0.025f, center = androidx.compose.ui.geometry.Offset(cx + base * 1.62f, cy))
+            }
+            rotate(orbit, pivot = androidx.compose.ui.geometry.Offset(cx, cy)) {
+                drawOval(Color(0xFF9CEFFF).copy(alpha = 0.55f), topLeft = androidx.compose.ui.geometry.Offset(cx - base * 1.35f, cy - base * 0.78f), size = androidx.compose.ui.geometry.Size(base * 2.7f, base * 1.56f), style = Stroke(width = size.minDimension * 0.012f))
+                drawCircle(Color(0xFFD8FFFF), radius = size.minDimension * 0.018f, center = androidx.compose.ui.geometry.Offset(cx, cy - base * 0.78f))
+            }
+            drawCircle(Color.White.copy(alpha = 0.82f), radius = base * 0.12f, center = androidx.compose.ui.geometry.Offset(cx - base * 0.25f, cy - base * 0.3f))
+        }
+    }
+
     @androidx.compose.runtime.Composable
     private fun HomeScreen() {
         Column(
@@ -126,7 +199,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             verticalArrangement = Arrangement.Center
         ) {
             Spacer(Modifier.height(30.dp))
-            Text("◉", color = Cyan, fontSize = 112.sp)
+            CoreVisual(state = status, modifier = Modifier.size(230.dp))
+            Spacer(Modifier.height(18.dp))
             Text(status, color = Color(0xFFB8D5E4), fontSize = 15.sp)
             Spacer(Modifier.height(10.dp))
             Text(heardText, color = Muted, fontSize = 13.sp)
@@ -189,7 +263,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     .padding(12.dp).verticalScroll(rememberScrollState())
             ) {
                 terminal.forEach { line ->
-                    Text(line, color = Color(0xFF75D6A7), fontSize = 12.sp, lineHeight = 18.sp)
+                    val lineColor = when {
+                        "[ERROR]" in line -> Color(0xFFFF657A)
+                        "[WARN]" in line -> Color(0xFFFFC46B)
+                        "[VOICE]" in line -> Color(0xFF82DFFF)
+                        "[OK]" in line -> Color(0xFF75D6A7)
+                        else -> Color(0xFF9BB4C5)
+                    }
+                    Text(line, color = lineColor, fontSize = 12.sp, lineHeight = 18.sp)
                 }
             }
         }
@@ -262,7 +343,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun log(message: String) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        terminal.add("[$time] $message")
+        val level = when {
+            "Ошибка" in message || "отклонён" in message || "недоступно" in message -> "ERROR"
+            "Изменена" in message || "Открыт раздел" in message -> "INFO"
+            "Распознано" in message || "речи" in message || "Микрофон" in message -> "VOICE"
+            "инициализирован" in message || "запущен" in message || "готов" in message || "Ответ" in message -> "OK"
+            else -> "INFO"
+        }
+        terminal.add("[$time] [$level] $message")
         if (terminal.size > 250) terminal.removeAt(0)
     }
 
