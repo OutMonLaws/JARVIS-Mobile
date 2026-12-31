@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Build
 import android.speech.RecognitionListener
@@ -528,7 +529,109 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         log("Сформирован ответ для чата")
     }
 
+    private fun executeDeviceCommand(raw: String): String? {
+        val command = raw.lowercase(Locale("ru", "RU")).trim()
+        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+
+        when {
+            command.contains("увеличь громкость") || command.contains("громкость выше") || command.contains("сделай громче") -> {
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                log("Громкость мультимедиа увеличена")
+                return "Громкость увеличена, сэр."
+            }
+            command.contains("уменьши громкость") || command.contains("громкость ниже") || command.contains("сделай тише") -> {
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                log("Громкость мультимедиа уменьшена")
+                return "Громкость уменьшена, сэр."
+            }
+            command.contains("выключи звук") || command.contains("без звука") || command.contains("поставь громкость на ноль") -> {
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI)
+                log("Громкость мультимедиа установлена на ноль")
+                return "Звук мультимедиа выключен, сэр."
+            }
+        }
+
+        val volumeMatch = Regex("(?:громкость|звук)\\s*(?:на|до)?\\s*(\\d{1,3})\\s*%?").find(command)
+        if (volumeMatch != null) {
+            val percent = volumeMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 100) ?: return "Не удалось определить уровень громкости."
+            val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (maximum * percent / 100f).toInt(), AudioManager.FLAG_SHOW_UI)
+            log("Громкость мультимедиа установлена: " + percent + "%")
+            return "Громкость установлена на " + percent + " процентов, сэр."
+        }
+
+        val settingsIntent = when {
+            "настройки wi-fi" in command || "настройки вай фай" in command || "открой wi-fi" in command -> Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)
+            "настройки bluetooth" in command || "открой bluetooth" in command -> Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+            "настройки звука" in command || "настройки громкости" in command -> Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)
+            "настройки экрана" in command || "настройки дисплея" in command -> Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)
+            "открой настройки" in command || "открой параметры" in command -> Intent(android.provider.Settings.ACTION_SETTINGS)
+            else -> null
+        }
+        if (settingsIntent != null) {
+            return try {
+                startActivity(settingsIntent)
+                log("Открыты системные настройки")
+                "Открываю системные настройки, сэр."
+            } catch (e: Exception) {
+                log("Не удалось открыть системные настройки")
+                "Не удалось открыть этот раздел настроек."
+            }
+        }
+
+        when {
+            "открой камеру" in command || "запусти камеру" in command -> return launchIntent(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), "камеру")
+            "открой телефон" in command || "открой звонилку" in command -> return launchIntent(Intent(Intent.ACTION_DIAL), "телефон")
+            "открой сообщения" in command || "открой смс" in command -> return launchIntent(Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_MESSAGING"), "сообщения")
+            "открой браузер" in command || "запусти браузер" in command -> return launchIntent(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com")), "браузер")
+        }
+
+        val prefixes = listOf("открой приложение ", "запусти приложение ", "открой ", "запусти ")
+        val prefix = prefixes.firstOrNull { command.startsWith(it) }
+        if (prefix != null) {
+            val requested = command.removePrefix(prefix).trim()
+            if (requested.isNotBlank()) return launchInstalledApp(requested)
+        }
+        return null
+    }
+
+    private fun launchIntent(intent: Intent, appName: String): String {
+        return try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            log("Запущено: " + appName)
+            "Открываю " + appName + ", сэр."
+        } catch (e: Exception) {
+            log("Приложение недоступно: " + appName)
+            "Не удалось открыть " + appName + ". Возможно, подходящее приложение не установлено."
+        }
+    }
+
+    private fun launchInstalledApp(requestedName: String): String {
+        return try {
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val matches = packageManager.queryIntentActivities(launcher, 0)
+            val match = matches.firstOrNull {
+                it.loadLabel(packageManager).toString().lowercase(Locale("ru", "RU")).contains(requestedName)
+            }
+            if (match == null) {
+                log("Не найдено приложение: " + requestedName)
+                return "Не нашёл приложение «" + requestedName + "», сэр. Проверьте его название."
+            }
+            val launch = packageManager.getLaunchIntentForPackage(match.activityInfo.packageName)
+                ?: return "У приложения «" + requestedName + "» нет доступной команды запуска."
+            startActivity(launch)
+            val label = match.loadLabel(packageManager).toString()
+            log("Запущено приложение: " + label)
+            "Запускаю " + label + ", сэр."
+        } catch (e: Exception) {
+            log("Ошибка запуска приложения")
+            "Не удалось запустить приложение."
+        }
+    }
+
     private fun createAnswer(raw: String): String {
+        executeDeviceCommand(raw)?.let { return it }
         val text = raw.lowercase(Locale("ru", "RU"))
         return when {
             "привет" in text -> "Здравствуйте, сэр. Рад вас слышать."
