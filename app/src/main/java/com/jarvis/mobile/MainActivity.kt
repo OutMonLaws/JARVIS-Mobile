@@ -20,6 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.background
@@ -83,6 +84,10 @@ private data class LiveMetrics(val cpu: String = "—", val cpuLabel: String = "
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var speechRecognizer: SpeechRecognizer? = null
+    private var assistantEnabled by mutableStateOf(false)
+    private var awaitingCommand = false
+    private val speechHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var restartSpeechTask: Runnable? = null
     private var status by mutableStateOf("Система готова к работе")
     private var heardText by mutableStateOf("Нажмите кнопку и произнесите команду")
     private var selectedTab by mutableStateOf("ГЛАВНАЯ")
@@ -96,7 +101,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private val requestAudioPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) startListening()
+            if (granted) { assistantEnabled = true; awaitingCommand = false; startWakeWordListening() }
             else {
                 status = "Для голосового ввода нужен доступ к микрофону"
                 log("Доступ к микрофону отклонён")
@@ -244,14 +249,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             Spacer(Modifier.height(10.dp))
             Text(heardText, color = Muted, fontSize = 13.sp)
             Spacer(Modifier.height(22.dp))
-            Button(
-                onClick = {
-                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        startListening()
-                    } else requestAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF087CA8))
-            ) { Text("АКТИВИРОВАТЬ", color = Color.White, letterSpacing = 1.sp) }
+            Button(onClick = { toggleAssistant() }, colors = ButtonDefaults.buttonColors(containerColor = if (assistantEnabled) Color(0xFF8A3545) else Color(0xFF087CA8))) {
+                Text(if (assistantEnabled) "ВЫКЛЮЧИТЬ JARVIS" else "АКТИВИРОВАТЬ JARVIS", color = Color.White, letterSpacing = 1.sp)
+            }
             Spacer(Modifier.height(24.dp))
             Text("Голосовой ввод · Текстовый чат · Системный журнал", color = Muted, fontSize = 11.sp)
             Spacer(Modifier.height(18.dp))
@@ -340,7 +340,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     drawCircle(Color(0xFF70DFFF), 2.5.dp.toPx(), target)
                 }
             }
-            CoreVisual(state = state, modifier = Modifier.align(Alignment.Center).size(190.dp))
+            CoreVisual(state = state, modifier = Modifier.align(Alignment.Center).size(190.dp).clickable { toggleAssistant() })
             MetricChip(liveMetrics.cpuLabel, liveMetrics.cpu, Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 2.dp))
             MetricChip("PING", liveMetrics.ping, Modifier.align(Alignment.TopEnd).padding(end = 2.dp, top = 2.dp))
             MetricChip("RAM", liveMetrics.ram, Modifier.align(Alignment.BottomStart).padding(start = 2.dp, bottom = 2.dp))
@@ -683,48 +683,134 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun startListening() {
+    private fun toggleAssistant() {
+        if (assistantEnabled) { stopAssistant(); return }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            assistantEnabled = true
+            awaitingCommand = false
+            startWakeWordListening()
+        } else requestAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun stopAssistant() {
+        assistantEnabled = false
+        awaitingCommand = false
+        restartSpeechTask?.let { speechHandler.removeCallbacks(it) }
+        restartSpeechTask = null
+        speechRecognizer?.cancel()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        status = "JARVIS отключён"
+        log("Голосовой помощник выключен пользователем")
+    }
+
+    private fun scheduleWakeListening(delayMs: Long = 650L) {
+        restartSpeechTask?.let { speechHandler.removeCallbacks(it) }
+        val task = Runnable {
+            if (assistantEnabled && !isFinishing && !isDestroyed &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startSpeechSession()
+        }
+        restartSpeechTask = task
+        speechHandler.postDelayed(task, delayMs)
+    }
+
+    private fun startWakeWordListening() {
+        if (!assistantEnabled) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             status = "Распознавание речи недоступно на устройстве"
+            assistantEnabled = false
             log("Распознавание речи недоступно")
             return
         }
-        log("Запущено распознавание речи")
-        speechRecognizer?.destroy()
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).also { recognizer ->
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { status = "Слушаю..."; log("Микрофон готов к приёму речи") }
-                override fun onBeginningOfSpeech() { status = "Говорите, сэр"; log("Обнаружена речь пользователя") }
-                override fun onRmsChanged(rmsdB: Float) = Unit
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() { status = "Обрабатываю запрос..."; log("Речь принята, выполняется распознавание") }
-                override fun onError(error: Int) {
-                    status = "Не удалось распознать речь. Попробуйте ещё раз."
-                    log("Ошибка распознавания речи: код $error")
+        awaitingCommand = false
+        status = "Ожидаю слово «Джарвис»"
+        log("Режим ожидания ключевого слова включён")
+        scheduleWakeListening(100L)
+    }
+
+    private fun startSpeechSession() {
+        if (!assistantEnabled || isFinishing || isDestroyed) return
+        try {
+            speechRecognizer?.destroy()
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).also { recognizer ->
+                recognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) { status = if (awaitingCommand) "Слушаю команду..." else "Ожидаю слово «Джарвис»" }
+                    override fun onBeginningOfSpeech() { status = if (awaitingCommand) "Говорите, сэр" else "Слушаю..." }
+                    override fun onRmsChanged(rmsdB: Float) = Unit
+                    override fun onBufferReceived(buffer: ByteArray?) = Unit
+                    override fun onEndOfSpeech() { status = "Обрабатываю речь..." }
+                    override fun onError(error: Int) {
+                        log("Сессия распознавания завершена с кодом $error")
+                        if (assistantEnabled) scheduleWakeListening(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1200L else 700L)
+                    }
+                    override fun onResults(results: Bundle?) {
+                        if (!assistantEnabled) return
+                        val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+                        if (phrase.isBlank()) { scheduleWakeListening(); return }
+                        heardText = phrase
+                        log("Распознано: $phrase")
+                        if (awaitingCommand) {
+                            awaitingCommand = false
+                            processVoiceCommand(phrase)
+                            return
+                        }
+                        val normalized = phrase.lowercase(Locale("ru", "RU"))
+                        val wakeIndex = normalized.indexOf("джарвис")
+                        if (wakeIndex >= 0) {
+                            val command = phrase.substring(wakeIndex + "джарвис".length).trim(' ', ',', '.', '!', '?', ':', ';')
+                            if (command.isNotBlank()) processVoiceCommand(command)
+                            else {
+                                awaitingCommand = true
+                                status = "Слушаю команду..."
+                                tts?.speak("Да, сэр. Слушаю.", TextToSpeech.QUEUE_FLUSH, null, "jarvis_wake_ack")
+                                scheduleWakeListening(1300L)
+                            }
+                        } else scheduleWakeListening(350L)
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) = Unit
+                    override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                })
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 }
-                override fun onResults(results: Bundle?) {
-                    val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    heardText = phrase
-                    chat.add("ВЫ · ГОЛОС" to phrase)
-                    log("Распознано: $phrase")
-                    val answer = createAnswer(phrase)
-                    chat.add("J.A.R.V.I.S." to answer)
-                    status = "Ответ готов"
-                    log("Ответ подготовлен")
-                    tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
-                }
-                override fun onPartialResults(partialResults: Bundle?) = Unit
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-            })
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                recognizer.startListening(intent)
             }
-            recognizer.startListening(intent)
+        } catch (e: Exception) {
+            log("Не удалось запустить распознавание: " + e.message)
+            if (assistantEnabled) scheduleWakeListening(1500L)
         }
     }
 
+    private fun processVoiceCommand(command: String) {
+        heardText = command
+        chat.add("ВЫ · ГОЛОС" to command)
+        val answer = createAnswer(command)
+        chat.add("J.A.R.V.I.S." to answer)
+        status = "Ответ готов"
+        log("Команда обработана: $command")
+        tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "jarvis_command_reply")
+        scheduleWakeListening(2500L)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (assistantEnabled) scheduleWakeListening(300L)
+    }
+
+    override fun onPause() {
+        restartSpeechTask?.let { speechHandler.removeCallbacks(it) }
+        restartSpeechTask = null
+        speechRecognizer?.cancel()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        restartSpeechTask?.let { speechHandler.removeCallbacks(it) }
         speechRecognizer?.destroy()
         tts?.stop()
         tts?.shutdown()
