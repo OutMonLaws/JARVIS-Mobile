@@ -77,7 +77,7 @@ private val Muted = Color(0xFF7897A9)
 private val Panel = Color(0xFF101D2B)
 private val Background = Color(0xFF070B12)
 
-private data class LiveMetrics(val cpu: String = "—", val ping: String = "—", val ram: String = "—", val network: String = "—")
+private data class LiveMetrics(val cpu: String = "—", val cpuLabel: String = "CPU", val ping: String = "—", val ram: String = "—", val network: String = "—")
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
@@ -178,11 +178,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             label = "sphere-breathe"
         )
         val gold = Color(0xFFFFC77A)
-        val sphereColor = if (active) gold else Color(0xFFB7B0A5)
+        val sphereColor = if (active) gold else Color(0xFF72CFFF)
         Canvas(modifier = modifier) {
             val cx = size.width / 2f
             val cy = size.height / 2f
-            val radius = size.minDimension * 0.39f * breathe
+            val radius = size.minDimension * 0.41f * breathe
             val angle = Math.toRadians(spin.toDouble())
             val cosA = kotlin.math.cos(angle).toFloat()
             val sinA = kotlin.math.sin(angle).toFloat()
@@ -198,7 +198,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 )
             } else {
                 drawCircle(
-                    color = Color(0xFF329FEA).copy(alpha = 0.10f), radius = radius * 1.10f,
+                    color = Color(0xFF329FEA).copy(alpha = 0.22f), radius = radius * 1.22f,
                     center = androidx.compose.ui.geometry.Offset(cx, cy), style = Stroke(width = size.minDimension * 0.003f)
                 )
             }
@@ -278,11 +278,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             var previousRx = TrafficStats.getTotalRxBytes()
             var previousTx = TrafficStats.getTotalTxBytes()
             var previousTime = System.currentTimeMillis()
+            var previousAppCpu = android.os.Process.getElapsedCpuTime()
             while (true) {
                 delay(3000)
                 val snapshot = withContext(Dispatchers.IO) {
                     val now = System.currentTimeMillis()
                     val cpuNow = readCpuCounters()
+                    val appCpuNow = android.os.Process.getElapsedCpuTime()
                     val rx = TrafficStats.getTotalRxBytes()
                     val tx = TrafficStats.getTotalTxBytes()
                     val elapsed = ((now - previousTime).coerceAtLeast(1L)) / 1000.0
@@ -291,11 +293,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                         val idleDelta = cpuNow.second - previousCpu!!.second
                         if (totalDelta > 0) ((totalDelta - idleDelta).toDouble() / totalDelta * 100.0).coerceIn(0.0, 100.0) else null
                     } else null
+                    val appCpuDelta = (appCpuNow - previousAppCpu).coerceAtLeast(0L)
+                    val appCpuPercent = (appCpuDelta / ((now - previousTime).coerceAtLeast(1L).toDouble()) * 100.0)
+                        .coerceIn(0.0, 100.0 * Runtime.getRuntime().availableProcessors())
                     val bytesPerSecond = if (rx >= 0 && tx >= 0 && previousRx >= 0 && previousTx >= 0) {
                         ((rx - previousRx).coerceAtLeast(0L) + (tx - previousTx).coerceAtLeast(0L)) / elapsed
                     } else null
                     val ping = measurePing()
-                    Triple(cpu, bytesPerSecond, ping) to Triple(cpuNow, rx, tx)
+                    Triple(cpu ?: appCpuPercent, bytesPerSecond, ping) to Triple(cpuNow, rx, tx) to appCpuNow
                 }
                 val cpu = snapshot.first.first
                 val speed = snapshot.first.second
@@ -305,7 +310,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 val usedRam = memory.totalMem - memory.availMem
                 val ramPercent = if (memory.totalMem > 0) usedRam * 100 / memory.totalMem else 0L
                 liveMetrics = LiveMetrics(
-                    cpu = cpu?.let { String.format(Locale.US, "%.0f%%", it) } ?: "н/д",
+                    cpu = snapshot.first.first?.let { String.format(Locale.US, "%.0f%%", it) } ?: "н/д",
+                    cpuLabel = if (snapshot.second.first == null) "CPU APP" else "CPU",
                     ping = ping?.let { "${it} мс" } ?: "н/д",
                     ram = "${ramPercent}%",
                     network = speed?.let { if (it >= 1024) String.format(Locale.US, "%.1f МБ/с", it / 1024 / 1024) else String.format(Locale.US, "%.0f КБ/с", it / 1024) } ?: "н/д"
@@ -314,6 +320,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 previousRx = snapshot.second.second
                 previousTx = snapshot.second.third
                 previousTime = System.currentTimeMillis()
+                previousAppCpu = snapshot.third
             }
         }
         Box(Modifier.fillMaxWidth().height(320.dp)) {
@@ -321,19 +328,19 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 val centerX = size.width / 2f
                 val centerY = size.height / 2f
                 val edge = Color(0xFF2688B8).copy(alpha = linePulse)
-                val points = listOf(
-                    androidx.compose.ui.geometry.Offset(size.width * 0.28f, size.height * 0.18f),
-                    androidx.compose.ui.geometry.Offset(size.width * 0.72f, size.height * 0.18f),
-                    androidx.compose.ui.geometry.Offset(size.width * 0.28f, size.height * 0.82f),
-                    androidx.compose.ui.geometry.Offset(size.width * 0.72f, size.height * 0.82f)
+                val links = listOf(
+                    androidx.compose.ui.geometry.Offset(centerX - 48.dp.toPx(), centerY - 48.dp.toPx()) to androidx.compose.ui.geometry.Offset(size.width * 0.28f, size.height * 0.18f),
+                    androidx.compose.ui.geometry.Offset(centerX + 48.dp.toPx(), centerY - 48.dp.toPx()) to androidx.compose.ui.geometry.Offset(size.width * 0.72f, size.height * 0.18f),
+                    androidx.compose.ui.geometry.Offset(centerX - 48.dp.toPx(), centerY + 48.dp.toPx()) to androidx.compose.ui.geometry.Offset(size.width * 0.28f, size.height * 0.82f),
+                    androidx.compose.ui.geometry.Offset(centerX + 48.dp.toPx(), centerY + 48.dp.toPx()) to androidx.compose.ui.geometry.Offset(size.width * 0.72f, size.height * 0.82f)
                 )
-                points.forEach { point ->
-                    drawLine(edge, androidx.compose.ui.geometry.Offset(centerX, centerY), point, strokeWidth = 1.5.dp.toPx())
-                    drawCircle(Color(0xFF70DFFF), 2.5.dp.toPx(), point)
+                links.forEach { (origin, target) ->
+                    drawLine(edge, origin, target, strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                    drawCircle(Color(0xFF70DFFF), 2.5.dp.toPx(), target)
                 }
             }
-            CoreVisual(state = state, modifier = Modifier.align(Alignment.Center).size(158.dp))
-            MetricChip("CPU", liveMetrics.cpu, Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 2.dp))
+            CoreVisual(state = state, modifier = Modifier.align(Alignment.Center).size(190.dp))
+            MetricChip(liveMetrics.cpuLabel, liveMetrics.cpu, Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 2.dp))
             MetricChip("PING", liveMetrics.ping, Modifier.align(Alignment.TopEnd).padding(end = 2.dp, top = 2.dp))
             MetricChip("RAM", liveMetrics.ram, Modifier.align(Alignment.BottomStart).padding(start = 2.dp, bottom = 2.dp))
             MetricChip("СЕТЬ", liveMetrics.network, Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 2.dp))
