@@ -747,30 +747,28 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                         if (!assistantEnabled) return
                         val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
                         if (phrase.isBlank()) { scheduleWakeListening(); return }
-                        heardText = phrase
-                        log("Распознано: $phrase")
                         if (awaitingCommand) {
+                            heardText = phrase
+                            log("Команда после ключевого слова: $phrase")
                             awaitingCommand = false
                             processVoiceCommand(phrase)
                             return
                         }
-                        val normalized = phrase.lowercase(Locale("ru", "RU")).trim()
-                        // Ignore weak ASR guesses and require the wake word as a separate word.
+
+                        // В режиме ожидания принимаем только отдельное слово «Джарвис».
+                        // Любая другая распознанная речь отбрасывается и не попадает в чат/команды.
+                        val normalized = phrase.lowercase(Locale("ru", "RU"))
+                            .replace(Regex("[^\\p{L}\\p{N}]+"), "")
                         val confidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()
-                        val wakeMatch = Regex("(?<![\\p{L}\\p{N}])джарвис(?![\\p{L}\\p{N}])")
-                            .find(normalized)
                         val confidentEnough = confidence == null || confidence >= 0.72f
-                        if (wakeMatch != null && confidentEnough) {
-                            val command = phrase.substring(wakeMatch.range.last + 1).trim(' ', ',', '.', '!', '?', ':', ';')
-                            if (command.isNotBlank()) processVoiceCommand(command)
-                            else {
-                                awaitingCommand = true
-                                status = "Слушаю команду..."
-                                tts?.speak("Да, сэр. Слушаю.", TextToSpeech.QUEUE_FLUSH, null, "jarvis_wake_ack")
-                                scheduleWakeListening(1300L)
-                            }
+                        if (normalized == "джарвис" && confidentEnough) {
+                            awaitingCommand = true
+                            status = "Слушаю команду..."
+                            log("Ключевое слово подтверждено")
+                            tts?.speak("Да, сэр. Слушаю.", TextToSpeech.QUEUE_FLUSH, null, "jarvis_wake_ack")
+                            scheduleWakeListening(1300L)
                         } else {
-                            log("Ключевое слово не подтверждено; продолжаю ожидание")
+                            // Не сохраняем и не отображаем фоновую речь.
                             scheduleWakeListening(500L)
                         }
                     }
